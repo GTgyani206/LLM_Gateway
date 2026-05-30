@@ -1,0 +1,183 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  name               String
+  passwordHash       String?
+  supabaseUserId     String?   @unique
+  authProvider       String    @default("email")
+  emailVerifiedAt    DateTime?
+  gatewayToken       String    @unique
+  gatewayTokenJti    String    @unique
+  plan               Plan      @default(HOBBY)
+  dodoCustomerId     String?   @unique
+  dodoSubscriptionId String?   @unique
+  subscriptionStatus String?
+  currentPeriodEnd   DateTime?
+  cancelAtPeriodEnd  Boolean   @default(false)
+  gracePeriodEnd     DateTime?
+  isActive           Boolean   @default(true)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  apiKeys         ApiKey[]
+  usageLogs       UsageLog[]
+  webhooks        Webhook[]
+  providerConfigs ProviderConfig[]
+  billingEvents   BillingEvent[]
+
+  @@index([gatewayToken])
+  @@index([email])
+  @@index([authProvider])
+}
+
+enum Plan {
+  HOBBY
+  BUILDER
+  SCALE
+  ENTERPRISE
+}
+
+model ApiKey {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  label            String
+  provider         Provider        @default(GROQ)
+  providerConfigId String?
+  providerConfig   ProviderConfig? @relation(fields: [providerConfigId], references: [id], onDelete: SetNull)
+  encryptedValue   String
+  keyIv            String
+  keyTag           String
+  keyHint          String
+
+  status    KeyStatus @default(HEALTHY)
+  isEnabled Boolean   @default(true)
+
+  totalRequests   Int       @default(0)
+  totalErrors     Int       @default(0)
+  totalTokensUsed BigInt    @default(0)
+  lastUsedAt      DateTime?
+  lastErrorAt     DateTime?
+  lastErrorCode   Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  usageLogs UsageLog[]
+
+  @@unique([tenantId, label])
+  @@index([tenantId, status])
+  @@index([tenantId, isEnabled])
+}
+
+model ProviderConfig {
+  id String @id @default(cuid())
+
+  // tenantId is null for built-in providers available to all tenants.
+  // tenantId is set for custom tenant-defined providers in Phase 2.
+  tenantId String?
+  tenant   Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  name    String
+  slug    String
+  baseUrl String
+
+  // Auth strategy JSON examples:
+  // { "type": "bearer_header" }
+  // { "type": "api_key_header", "headerName": "X-Api-Key" }
+  // { "type": "query_param", "paramName": "token" }
+  // { "type": "basic_auth" }
+  // { "type": "custom_header", "headerName": "X-Custom-Token" }
+  authStrategy Json
+
+  rateLimitCodes  Int[] @default([429])
+  exhaustedCodes  Int[] @default([402])
+  invalidKeyCodes Int[] @default([401, 403])
+
+  healthCheckPath String?
+  keyPattern      String?
+
+  isBuiltIn Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  apiKeys ApiKey[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, isActive])
+  @@index([isBuiltIn, isActive])
+}
+
+enum Provider {
+  GROQ
+  OPENAI
+  ANTHROPIC
+  MISTRAL
+}
+
+enum KeyStatus {
+  HEALTHY
+  RATE_LIMITED
+  INVALID
+  ERRORED
+  EXHAUSTED
+}
+
+model UsageLog {
+  id       String  @id @default(cuid())
+  tenantId String
+  tenant   Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  apiKeyId String?
+  apiKey   ApiKey? @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+
+  provider         Provider
+  model            String
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  totalTokens      Int      @default(0)
+
+  statusCode  Int
+  latencyMs   Int
+  isStreaming Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([apiKeyId, createdAt])
+}
+
+model Webhook {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  url       String
+  secret    String
+  events    String[]
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model BillingEvent {
+  id       String  @id @default(cuid())
+  tenantId String?
+  tenant   Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  eventType   String
+  dodoEventId String   @unique
+  payload     Json
+  processedAt DateTime @default(now())
+
+  @@index([tenantId, processedAt])
+  @@index([dodoEventId])
+}

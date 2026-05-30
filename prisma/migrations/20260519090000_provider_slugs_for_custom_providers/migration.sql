@@ -1,0 +1,3 @@
+-- Provider slug support was introduced in 20260518183000_add_provider_config.
+-- This directory existed without a migration file, which blocks Prisma from
+-- replaying the migration history. Keep this migration as an explicit no-op.
